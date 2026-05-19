@@ -1,0 +1,27 @@
+version: '3.8'
+
+services:
+  chrome:
+    image: selenium/standalone-chrome:latest
+    container_name: scraper_chrome
+    shm_size: 2g # Prevents Chrome from crashing inside docker
+    ports:
+      - "4444:4444" # WebDriver port
+      - "7900:7900" # NoVNC port (go to http://localhost:7900 to watch it live)
+    networks:
+      - scraper_network
+
+  scraper:
+    build: .
+    container_name: scraper_app
+    depends_on:
+      - chrome
+    environment:
+      # Pass the remote Chrome URL to the python script
+      - CHROME_URL=http://chrome:4444/wd/hub
+    networks:
+      - scraper_network
+
+networks:
+  scraper_network:
+    driver: bridge
