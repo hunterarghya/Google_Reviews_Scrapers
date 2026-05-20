@@ -30,7 +30,7 @@ docker compose up --build
 
 ## ⚙️ How the Scraper Works (Step-by-Step)
 
-The core logic resides in `grev_scraper.py`. Here is a plain-English translation of how it navigates Google Maps:
+The core logic resides in `grev_scraper.py`. Here is a comprehensive explanation of how it navigates Google Maps:
 
 1. **Initialization & Connecting to Chrome**: The script checks for the `CHROME_URL` environment variable. If found, it connects to the remote Docker Chrome container. It configures the browser to bypass bot detection (`--no-sandbox`, `--disable-dev-shm-usage`) and sets the window size to `1920x1080`.
 2. **Double-Load Strategy**: Google Maps URLs can be notoriously finicky. The script calls `driver.get(url)` twice, with `time.sleep(10)` pauses in between, to guarantee the page is fully loaded and stabilized.

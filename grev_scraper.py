@@ -102,103 +102,112 @@ def scrape_google_reviews(restaurant_url, headless=False):
 
         print(driver.title)
 
-        print(driver.page_source[:5000])
-
         time.sleep(10)
 
-        driver.get(restaurant_url)
-
-        time.sleep(10)
+        
 
         # -----------------------------------
-        # FORCE GOOGLE MAPS HYDRATION
+        # OPEN FULL REVIEWS PANEL
         # -----------------------------------
+
+        logging.info("Opening full reviews panel...")
+
+        from selenium.webdriver.support.ui import WebDriverWait
+        from selenium.webdriver.support import expected_conditions as EC
+
+        review_button = None
+
+        try:
+            # This is the ACTUAL reviews button on Google Maps
+            review_button = WebDriverWait(driver, 20).until(
+                EC.element_to_be_clickable((
+                    By.CSS_SELECTOR,
+                    'button[jsaction*="pane.reviewChart.moreReviews"]'
+                ))
+            )
+
+        except Exception:
+            pass
+
+        # fallback
+        if not review_button:
+            try:
+                buttons = driver.find_elements(By.CSS_SELECTOR, 'button[aria-label*="review"]')
+
+                for btn in buttons:
+                    aria = (btn.get_attribute("aria-label") or "").lower()
+
+                    if "review" in aria:
+                        review_button = btn
+                        break
+
+            except Exception:
+                pass
+
+        if not review_button:
+            raise Exception("Could not find reviews button.")
+
+        driver.execute_script("arguments[0].click();", review_button)
+
+        logging.info("Clicked reviews button.")
+
+        from selenium.webdriver.support.ui import WebDriverWait
+        from selenium.webdriver.support import expected_conditions as EC
+
+        time.sleep(5)
+
+        logging.info("Waiting for reviews modal...")
+
+        # Wait for ANY possible reviews container
+        WebDriverWait(driver, 30).until(
+            EC.presence_of_element_located((
+                By.CSS_SELECTOR,
+                'div.m6QErb, div[role="feed"]'
+            ))
+        )
+
+        logging.info("Reviews modal appeared.")
+
+        # Small hydration scroll
         driver.execute_script("""
-        window.scrollTo(0, document.body.scrollHeight);
+        window.scrollBy(0, 500);
         """)
 
         time.sleep(3)
 
-        # -----------------------------------
-        # DEBUG TOTAL DIV COUNT
-        # -----------------------------------
-        all_divs = driver.find_elements(By.TAG_NAME, "div")
+        # Find review cards FIRST
+        review_cards = driver.find_elements(
+            By.CSS_SELECTOR,
+            'div.jftiEf, div[data-review-id]'
+        )
 
-        print("TOTAL DIVS:", len(all_divs))
+        print("INITIAL REVIEW CARDS:", len(review_cards))
 
-        print("CURRENT URL:", driver.current_url)
+        if not review_cards:
+            raise Exception("No review cards found.")
 
-        logging.info("Finding reviews feed...")
+        # Find EXACT parent scroll container
+        scrollable_div = driver.execute_script("""
+        let card = arguments[0];
 
-        print("CURRENT URL:", driver.current_url)
+        while (card) {
+            if (
+                card.scrollHeight > card.clientHeight &&
+                card.clientHeight > 300
+            ) {
+                return card;
+            }
 
-        logging.info("Finding reviews feed...")
+            card = card.parentElement;
+        }
 
-        # feeds = driver.find_elements(By.CSS_SELECTOR, 'div[role="feed"]')
-        feeds = driver.find_elements(By.XPATH, '//div[@role="feed"]')
+        return null;
+        """, review_cards[0])
 
+        if not scrollable_div:
+            raise Exception("Could not locate reviews scroll container.")
 
-        print("TOTAL FEEDS FOUND:", len(feeds))
-
-        if not feeds:
-            raise Exception("No feeds found.")
-
-        # reviews feed is usually the last one
-        scrollable_div = feeds[-1]
-
-        logging.info("Reviews feed found.")
-
-        # IMPORTANT:
-        # Force Google to mount review cards first
-        logging.info("Priming reviews by scrolling...")
-
-        for _ in range(3):
-            driver.execute_script(
-                "arguments[0].scrollTop = arguments[0].scrollHeight",
-                scrollable_div
-            )
-
-            time.sleep(2)
-
-        # # -----------------------------
-        # # Wait for reviews to load
-        # # -----------------------------
-        # logging.info("Waiting for review cards to load...")
-        # from selenium.webdriver.support.ui import WebDriverWait
-        # from selenium.webdriver.support import expected_conditions as EC
-
-        # review_cards = []
-        # try:
-        #     # Wait up to 15 seconds for at least one review card to appear
-        #     WebDriverWait(driver, 15).until(
-        #         EC.presence_of_element_located((By.CSS_SELECTOR, 'div.jJc9Ad, div.jftiEf'))
-        #     )
-        # except Exception:
-        #     logging.warning("No review cards appeared after 15 seconds. Saving debug HTML.")
-        #     with open('debug_page.html', 'w', encoding='utf-8') as f:
-        #         f.write(driver.page_source)
-
-        # # -----------------------------
-        # # Find reviews scroll container
-        # # -----------------------------
-        # logging.info("Finding reviews container via first review card...")
-        # scrollable_div = None
-
-        # try:
-        #     first_card = driver.find_element(By.CSS_SELECTOR, 'div.jJc9Ad, div.jftiEf')
-        #     # 100% foolproof way to find the EXACT container that holds the reviews
-        #     scrollable_div = driver.execute_script("return arguments[0].closest('.m6QErb');", first_card)
-        #     if scrollable_div:
-        #         logging.info("Reviews container successfully found!")
-        # except Exception:
-        #     pass
-
-        # if not scrollable_div:
-        #     logging.warning("Could not find the scrollable reviews container! Attempting fallback...")
-        #     try:
-        #         scrollable_div = driver.find_element(By.CSS_SELECTOR, 'div.m6QErb.DxyBCb, div.m6QErb.XiKgde')
-        #     except Exception:
-        #         raise NoSuchElementException("Failed to find any scrollable container.")
+        logging.info("Reviews scroll container found.")
 
         no_new_reviews_count = 0
         last_review_count = 0
@@ -212,7 +221,7 @@ def scrape_google_reviews(restaurant_url, headless=False):
             # Expand all visible "More" buttons
             # ---------------------------------------
             try:
-                more_buttons = driver.find_elements(By.CSS_SELECTOR, 'button.w8nwRe')
+                more_buttons = driver.find_elements(By.XPATH, "//button[contains(., 'More')]")
                 for btn in more_buttons:
                     try:
                         driver.execute_script("arguments[0].click();", btn)
@@ -318,7 +327,7 @@ def scrape_google_reviews(restaurant_url, headless=False):
             # ---------------------------------------
             driver.execute_script(
                 """
-                arguments[0].scrollBy(0, 3000);
+                arguments[0].scrollTop = arguments[0].scrollHeight;
                 """,
                 scrollable_div
             )
@@ -360,16 +369,3 @@ def scrape_google_reviews(restaurant_url, headless=False):
         except Exception:
             pass
 
-
-# Example usage
-# if __name__ == "__main__":
-
-#     url = "http://google.com/maps/search/pink+adrak/@28.415457,76.7343948,11z?entry=ttu&g_ep=EgoyMDI2MDUxMy4wIKXMDSoASAFQAw%3D%3D"
-
-#     reviews = scrape_google_reviews(url)
-
-#     print(f"\nScraped {len(reviews)} reviews.\n")
-
-#     for r in reviews[:5]:
-#         print(r)
-#         print("-" * 80)
